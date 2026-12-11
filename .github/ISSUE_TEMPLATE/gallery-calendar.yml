@@ -1,0 +1,28 @@
+name: Submit a gallery calendar
+description: Share the public page where a NYC gallery announces opening receptions.
+title: "Gallery calendar: "
+body:
+  - type: markdown
+    attributes:
+      value: Share public venue information only. Submissions are visible on GitHub. The bUd team reviews links before adding them to the shared feed.
+  - type: input
+    id: venue
+    attributes:
+      label: Gallery or museum name
+    validations:
+      required: true
+  - type: input
+    id: address
+    attributes:
+      label: NYC street address
+      description: Use the location where the opening takes place.
+    validations:
+      required: true
+  - type: input
+    id: calendar
+    attributes:
+      label: Public openings calendar URL
+      description: Link to the exhibition or events page, or a public iCal feed.
+      placeholder: https://gallery.example/exhibitions
+    validations:
+      required: true
