@@ -4,8 +4,14 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: '17 13 * * *'
+    - cron: '17 13 * * 1-6'
+    - cron: '17 13 * * 0'
   workflow_dispatch:
+    inputs:
+      refresh_venues:
+        description: Also check for new and closed venues
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -44,8 +50,21 @@ jobs:
             404) cp data/venue-feed-v1.json site/venue-feed-v1.json ;;
             *) exit 1 ;;
           esac
-      - name: Refresh from OpenStreetMap
+          status=$(curl --show-error --silent --location --retry 3 --max-time 60 --write-out '%{http_code}' --output previous-openings.txt "${PAGES_URL%/}/art-openings-v1.txt")
+          case "$status" in
+            200) cp previous-openings.txt site/art-openings-v1.txt ;;
+            404) cp data/art-openings-v1.txt site/art-openings-v1.txt ;;
+            *) exit 1 ;;
+          esac
+      - name: Refresh exhibition openings
         if: github.event_name != 'push'
+        continue-on-error: true
+        run: |
+          javac -encoding UTF-8 -d classes ExhibitionDates.java PublishOpenings.java
+          java -cp classes com.nycgallerymap.android.PublishOpenings data/venue-opening-sources.txt site/art-openings-v1.txt
+      - name: Refresh from OpenStreetMap
+        if: github.event.schedule == '17 13 * * 0' || inputs.refresh_venues == true
+        continue-on-error: true
         run: |
           python -m pip install osmium==4.4.0
           curl --fail --show-error --silent --location --retry 3 --max-time 600 --output work/current.osm.pbf https://download.geofabrik.de/north-america/us/new-york-latest.osm.pbf
