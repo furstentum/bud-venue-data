@@ -1,0 +1,72 @@
+name: Publish bUd venue data
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 13 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: venue-feed-pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack public feed sources
+        run: unzip -q bud-publisher.zip
+      - name: Configure Pages
+        id: pages
+        uses: actions/configure-pages@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Load the latest published snapshot
+        env:
+          PAGES_URL: ${{ steps.pages.outputs.base_url }}
+        run: |
+          mkdir -p site
+          status=$(curl --show-error --silent --location --retry 3 --max-time 60 --write-out '%{http_code}' --output previous.json "${PAGES_URL%/}/venue-feed-v1.json")
+          case "$status" in
+            200) cp previous.json site/venue-feed-v1.json ;;
+            404) cp data/venue-feed-v1.json site/venue-feed-v1.json ;;
+            *) exit 1 ;;
+          esac
+      - name: Refresh from OpenStreetMap
+        if: github.event_name != 'push'
+        run: |
+          python -m pip install osmium==4.4.0
+          curl --fail --show-error --silent --location --retry 3 --max-time 600 --output work/current.osm.pbf https://download.geofabrik.de/north-america/us/new-york-latest.osm.pbf
+          python - <<'PY'
+          from datetime import datetime, timedelta, timezone
+          import osmium
+          reader = osmium.io.Reader("work/current.osm.pbf")
+          timestamp = reader.header().get("osmosis_replication_timestamp")
+          reader.close()
+          updated = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+          if datetime.now(timezone.utc) - updated > timedelta(days=3):
+              raise SystemExit(f"The upstream extract is stale: {updated.isoformat()}")
+          print(f"OpenStreetMap source: {updated.isoformat()}")
+          PY
+          python work/compile-category-venues.py --extract work/current.osm.pbf --retain-food-from site/venue-feed-v1.json --output staged
+          python check-refresh.py site/venue-feed-v1.json staged
+          python build-venue-feed.py staged site/venue-feed-v1.json
+      - name: Add source attribution
+        run: cp index.html site/index.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - uses: actions/deploy-pages@v4
+        id: deploy
