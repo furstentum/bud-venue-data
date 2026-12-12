@@ -90,6 +90,49 @@ jobs:
           python build-venue-feed.py staged site/venue-feed-v1.json
       - name: Remove chain food listings
         run: python work/food_chains.py site/venue-feed-v1.json data/excluded-food-venues.txt
+      - name: Apply verified venue submissions
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          import time
+
+          path = Path('site/venue-feed-v1.json')
+          feed = json.loads(path.read_text(encoding='utf-8'))
+          rows = feed['venues'].splitlines()
+          brooklyn_paramount = 'https://www.openstreetmap.org/node/12306576556'
+          petite_site = 'https://www.petitedumpling.com/'
+          locations = (
+              ('276 5th Avenue, Brooklyn, NY 11215', 40.674417, -73.982237, 'park-slope'),
+              ('770 Washington Avenue, Brooklyn, NY 11238', 40.675021, -73.963446, 'prospect-heights'),
+          )
+          for index, row in enumerate(rows):
+              fields = row.split('|')
+              if len(fields) == 12 and fields[7] == 'MUSIC' and fields[5] == brooklyn_paramount:
+                  fields[8] = 'https://www.brooklynparamount.com/'
+                  rows[index] = '|'.join(fields)
+          for address, latitude, longitude, slug in locations:
+              reference = f'{petite_site}#{slug}'
+              for index, row in enumerate(rows):
+                  fields = row.split('|')
+                  if len(fields) != 12 or fields[7] != 'FOOD':
+                      continue
+                  nearby_match = (fields[0].casefold().startswith('petite dumpling')
+                                  and abs(float(fields[3]) - latitude) < 0.0006
+                                  and abs(float(fields[4]) - longitude) < 0.0006)
+                  if fields[5] == reference or nearby_match:
+                      fields[8] = petite_site
+                      rows[index] = '|'.join(fields)
+                      break
+              else:
+                  rows.append(f'Petite Dumpling|Brooklyn|{address}|{latitude}|{longitude}|{reference}'
+                              f'|Approved submission|FOOD|{petite_site}|RESTAURANT||')
+          updated = '\n'.join(rows) + '\n'
+          if updated != feed['venues']:
+              feed['venues'] = updated
+              feed['revision'] = max(int(time.time()), feed['revision'] + 1)
+              path.write_text(json.dumps(feed, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
+          PY
       - name: Add source attribution
         run: cp index.html site/index.html
       - uses: actions/upload-pages-artifact@v3
