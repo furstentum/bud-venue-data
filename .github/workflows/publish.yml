@@ -56,12 +56,18 @@ jobs:
             404) cp data/art-openings-v1.txt site/art-openings-v1.txt ;;
             *) exit 1 ;;
           esac
+      - name: Read approved venue submissions
+        if: github.event_name != 'push'
+        continue-on-error: true
+        run: python import-approved-venues.py "$(cat data/approved-submissions-url.txt)" data/venue-ids.txt site/art-openings-v1.txt data/venue-opening-sources.txt approved-opening-sources.txt
       - name: Refresh exhibition openings
         if: github.event_name != 'push'
         continue-on-error: true
         run: |
           javac -encoding UTF-8 -d classes ExhibitionDates.java PublishOpenings.java
-          java -cp classes com.nycgallerymap.android.PublishOpenings data/venue-opening-sources.txt site/art-openings-v1.txt
+          sources=data/venue-opening-sources.txt
+          if [ -f approved-opening-sources.txt ]; then sources=approved-opening-sources.txt; fi
+          java -cp classes com.nycgallerymap.android.PublishOpenings "$sources" site/art-openings-v1.txt
       - name: Refresh from OpenStreetMap
         if: github.event.schedule == '17 13 * * 0' || inputs.refresh_venues == true
         continue-on-error: true
