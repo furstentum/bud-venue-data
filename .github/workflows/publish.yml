@@ -88,6 +88,8 @@ jobs:
           python work/compile-category-venues.py --extract work/current.osm.pbf --retain-food-from site/venue-feed-v1.json --output staged
           python check-refresh.py site/venue-feed-v1.json staged
           python build-venue-feed.py staged site/venue-feed-v1.json
+      - name: Remove chain food listings
+        run: python work/food_chains.py site/venue-feed-v1.json data/excluded-food-venues.txt
       - name: Add source attribution
         run: cp index.html site/index.html
       - uses: actions/upload-pages-artifact@v3
