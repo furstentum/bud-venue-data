@@ -133,6 +133,76 @@ jobs:
               feed['revision'] = max(int(time.time()), feed['revision'] + 1)
               path.write_text(json.dumps(feed, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
           PY
+      - name: Apply Music venue audit
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          import re
+          import time
+
+          path = Path('site/venue-feed-v1.json')
+          feed = json.loads(path.read_text(encoding='utf-8'))
+          retired = {'https://www.openstreetmap.org/node/9148457461',
+                     'https://www.openstreetmap.org/way/279779989',
+                     'https://www.openstreetmap.org/relation/9077350'}
+          corrections = {
+              "Arthur's Tavern": ('57 Grove Street', 'https://arthurstavern.nyc/', 'https://arthurstavern.nyc/about-us/'),
+              'Brooklyn Paramount': ('385 Flatbush Avenue Extension', 'https://www.brooklynparamount.com/', 'https://www.brooklynparamount.com/visit'),
+              'Carnegie Hall': ('881 Seventh Avenue', 'https://www.carnegiehall.org/', ''),
+              'Mezzrow': ('163 West 10th Street', 'https://www.smallslive.com/', 'https://www.smallslive.com/contact-and-info/'),
+              'Smalls Jazz Club': ('183 West 10th Street', 'https://www.smallslive.com/', 'https://www.smallslive.com/contact-and-info/'),
+          }
+          additions = '''Smoke Jazz Club|Manhattan|2751 Broadway|40.801174|-73.968364|smoke|https://smokejazz.com/|MUSIC_VENUE|recognized|https://smokejazz.com/about/
+          The Jazz Gallery|Manhattan|1158 Broadway|40.744561|-73.988604|jazz-gallery|https://jazzgallery.org/|MUSIC_INSTITUTION|recognized|https://jazzgallery.org/contact
+          Dizzy’s Club|Manhattan|10 Columbus Circle|40.768554|-73.983181|dizzys|https://jazz.org/dizzys/|MUSIC_VENUE|recognized|https://jazz.org/dizzys/
+          Public Records|Brooklyn|233 Butler Street|40.682176|-73.986390|public-records|https://publicrecords.nyc/|MUSIC_VENUE||https://publicrecords.nyc/
+          Irving Plaza|Manhattan|17 Irving Place|40.734928|-73.988455|irving-plaza|https://www.irvingplaza.com/|MUSIC_VENUE|recognized|https://www.livenation.com/venue/KovZpaFPje/irving-plaza-powered-by-verizon-5g-events
+          Culture Lab LIC|Queens|5-25 46th Avenue|40.747556|-73.954088|culture-lab-lic|https://www.culturelablic.org/|MUSIC_VENUE||https://www.culturelablic.org/contact
+          Lehman Center for the Performing Arts|Bronx|250 Bedford Park Boulevard West|40.874614|-73.892839|lehman-center|https://www.lehmancenter.org/|MUSIC_INSTITUTION|recognized|https://www.lehmancenter.org/directions
+          St. George Theatre|Staten Island|35 Hyatt Street|40.642059|-74.077327|st-george-theatre|https://stgeorgetheatre.com/|MUSIC_INSTITUTION|recognized|https://stgeorgetheatre.com/events/
+          Saint Vitus Bar|Brooklyn|428 Troutman Street|40.707191|-73.921999|saint-vitus|https://www.saintvitusbar.com/|MUSIC_VENUE|recognized|https://www.saintvitusbar.com/contact'''
+
+          def venue_key(name, borough):
+              return re.sub(r'[^a-z0-9]', '', name.casefold()), borough
+
+          rows = []
+          existing = set()
+          removed = set()
+          for row in feed['venues'].splitlines():
+              fields = row.split('|')
+              if len(fields) == 12 and fields[7] == 'MUSIC':
+                  name, borough = fields[:2]
+                  key = venue_key(name, borough)
+                  if fields[5] in retired or key in {('brooklynmade', 'Brooklyn'), ('musichallofwilliamsburg', 'Brooklyn'), ('terminal5', 'Queens')}:
+                      removed.add(fields[5])
+                      continue
+                  if name in corrections:
+                      address, website, evidence = corrections[name]
+                      fields[2] = address
+                      fields[8] = website
+                      if evidence:
+                          fields[11] = evidence
+                  existing.add(key)
+                  row = '|'.join(fields)
+              rows.append(row)
+
+          for addition in additions.splitlines():
+              name, borough, address, lat, lon, slug, website, kind, recognition, evidence = addition.split('|')
+              if venue_key(name, borough) not in existing:
+                  reference = website + '#bud-' + slug
+                  rows.append('|'.join((name, borough, address, lat, lon, reference, 'Official venue website',
+                                        'MUSIC', website, kind, recognition, evidence)))
+
+          updated = '\n'.join(rows) + '\n'
+          if updated != feed['venues']:
+              feed['venues'] = updated
+              if removed:
+                  feed['hours'] = ''.join(line for line in feed['hours'].splitlines(keepends=True)
+                                         if line.split('|', 1)[0] not in removed)
+              feed['revision'] = max(int(time.time()), feed['revision'] + 1)
+              path.write_text(json.dumps(feed, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
+          PY
       - name: Add source attribution
         run: cp index.html site/index.html
       - uses: actions/upload-pages-artifact@v3
